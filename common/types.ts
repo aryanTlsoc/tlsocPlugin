@@ -31,6 +31,9 @@ export interface SecurityAlert {
   ruleId: string;
   userName: string;
   targetUserName?: string;
+  sourceIp?: string;
+  destinationIp?: string;
+  eventPayload?: string;
   observerServer?: string;
   observerDept?: string;
   serviceName?: string;
@@ -38,6 +41,10 @@ export interface SecurityAlert {
   mitreTechniques: MitreTechnique[];
   originalEventAction?: string;
   alertUuid: string;
+  eventId?: string;
+  eventOriginal?: string;
+  signalStatus?: string;
+  mitreTacticName?: string;
 }
 
 export type AlertsOverTime = Array<{ timestamp: string; count: number }>;
@@ -50,6 +57,8 @@ export type AlertsByUser = Array<{ userName: string; count: number }>;
 
 export type AlertsByMitre = Array<{ tacticName: string; count: number }>;
 
+export type AlertsByServer = Array<{ serverName: string; count: number }>;
+
 export interface DashboardMetrics {
   total: number;
   openCount: number;
@@ -58,6 +67,7 @@ export interface DashboardMetrics {
   bySeverity: AlertsBySeverity;
   byRule: AlertsByRule;
   byUser: AlertsByUser;
+  byServer: AlertsByServer;
   byMitre: AlertsByMitre;
   recentHighRisk: SecurityAlert[];
 }

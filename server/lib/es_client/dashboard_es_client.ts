@@ -6,6 +6,7 @@ import type { IScopedClusterClient, Logger } from '@kbn/core/server';
 import type {
   AlertsByMitre,
   AlertsByRule,
+  AlertsByServer,
   AlertsBySeverity,
   AlertsByUser,
   AlertsOverTime,
@@ -15,6 +16,7 @@ import type {
 import {
   buildAlertsOverTimeQuery,
   buildAlertsBySeverityQuery,
+  buildAlertsByServerQuery,
   buildTopRulesQuery,
   buildTopUsersQuery,
   buildMitreTacticsQuery,
@@ -25,6 +27,7 @@ import {
 import {
   parseAlertsOverTime,
   parseAlertsBySeverity,
+  parseAlertsByServer,
   parseTopRules,
   parseTopUsers,
   parseMitreTactics,
@@ -37,6 +40,7 @@ import {
  */
 export interface DashboardEsClientIndices {
   alertsIndex: string;
+  severityIndex?: string;
 }
 
 /**
@@ -78,8 +82,14 @@ export class DashboardEsClient {
   ): Promise<T> {
     this.logger.debug(`DashboardEsClient.${operationName} query: ${JSON.stringify(query)}`);
     try {
-      const response = await this.esClient.asCurrentUser.search(query);
-      return parser(response as estypes.SearchResponse<unknown>);
+       const response = await this.esClient.asCurrentUser.search(
+         {
+           ...query,
+           timeout: '45s',  // Add 45 second timeout to prevent hanging
+         } as estypes.SearchRequest
+       );
+      const parsedResponse = ((response as { body?: unknown }).body ?? response) as estypes.SearchResponse<unknown>;
+      return parser(parsedResponse);
     } catch (error) {
       this.logger.error(`DashboardEsClient.${operationName} failed: ${(error as Error).message}`);
       throw new DashboardEsError(operationName, error);
@@ -98,7 +108,7 @@ export class DashboardEsClient {
    * Returns counts by severity.
    */
   public async getAlertsBySeverity(params: TimeRangeParams): Promise<AlertsBySeverity> {
-    const query = buildAlertsBySeverityQuery({ ...params, index: this.indices.alertsIndex });
+    const query = buildAlertsBySeverityQuery({ ...params, index: this.indices.severityIndex ?? this.indices.alertsIndex });
     return this.runQuery('getAlertsBySeverity', query, parseAlertsBySeverity);
   }
 
@@ -119,6 +129,14 @@ export class DashboardEsClient {
   }
 
   /**
+   * Returns alerts aggregated by observed server.
+   */
+  public async getAlertsByServer(params: TimeRangeParams): Promise<AlertsByServer> {
+    const query = buildAlertsByServerQuery({ ...params, index: this.indices.alertsIndex });
+    return this.runQuery('getAlertsByServer', query, parseAlertsByServer);
+  }
+
+  /**
    * Returns MITRE tactic distribution.
    */
   public async getMitreTactics(params: TimeRangeParams): Promise<AlertsByMitre> {
@@ -130,7 +148,7 @@ export class DashboardEsClient {
    * Returns most recent high-risk active alerts.
    */
   public async getRecentHighRisk(params: TimeRangeParams): Promise<SecurityAlert[]> {
-    const query = buildRecentHighRiskQuery({ ...params, index: this.indices.alertsIndex });
+    const query = buildRecentHighRiskQuery({ ...params, index: this.indices.severityIndex ?? this.indices.alertsIndex });
     return this.runQuery('getRecentHighRisk', query, parseRecentHighRisk);
   }
 
@@ -147,11 +165,12 @@ export class DashboardEsClient {
    */
   public async getDashboardMetrics(params: TimeRangeParams): Promise<DashboardMetrics> {
     this.logger.debug('DashboardEsClient.getDashboardMetrics starting parallel collection');
-    const [alertsOverTime, bySeverity, byRule, byUser, byMitre, recentHighRisk, summary] = await Promise.all([
+    const [alertsOverTime, bySeverity, byRule, byUser, byServer, byMitre, recentHighRisk, summary] = await Promise.all([
       this.getAlertsOverTime(params),
       this.getAlertsBySeverity(params),
       this.getTopRules(params),
       this.getTopUsers(params),
+      this.getAlertsByServer(params),
       this.getMitreTactics(params),
       this.getRecentHighRisk(params),
       this.getSummaryCounts(params),
@@ -165,6 +184,7 @@ export class DashboardEsClient {
       bySeverity,
       byRule,
       byUser,
+      byServer,
       byMitre,
       recentHighRisk,
     };
